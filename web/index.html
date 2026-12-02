@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAO Watch — Subnet Health &amp; Consensus Anomaly Monitor</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0e1116; color: #e6e8eb; }
+  header { padding: 16px 24px; border-bottom: 1px solid #222a35; }
+  header h1 { margin: 0; font-size: 20px; } header p { margin: 4px 0 0; color: #9aa4b2; }
+  main { padding: 16px 24px; display: grid; gap: 24px; }
+  section h2 { font-size: 15px; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #222a35; text-align: left; }
+  th { color: #9aa4b2; font-weight: 600; } tr { cursor: pointer; }
+  tr:hover td { background: #161c25; }
+  .sev-critical { color: #ff6b6b; font-weight: 700; } .sev-watch { color: #f5a623; }
+  .sev-info { color: #7dd3fc; }
+  .score { font-weight: 700; } .score.low { color: #ff6b6b; } .score.mid { color: #f5a623; } .score.high { color: #4ade80; }
+  #detail { display: none; } #detail pre { white-space: pre-wrap; color: #c9d1d9; }
+  .muted { color: #9aa4b2; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TAO Watch</h1>
+  <p>Subnet health &amp; consensus anomaly monitor — live Finney mainnet metagraphs, read-only.
+     <span id="head" class="muted"></span></p>
+</header>
+<main>
+  <section>
+    <h2>Alerts (latest sweep)</h2>
+    <div id="alerts" class="muted">loading…</div>
+  </section>
+  <section>
+    <h2>Subnets — worst health first</h2>
+    <table><thead><tr>
+      <th>NetUID</th><th>Name</th><th>Neurons</th><th>Total stake</th>
+      <th>Top-1</th><th>Top-10</th><th>HHI</th><th>Med consensus</th><th>Health</th>
+    </tr></thead><tbody id="rows"></tbody></table>
+  </section>
+  <section id="detail">
+    <h2 id="detail-title">Subnet detail</h2>
+    <div id="detail-body"></div>
+  </section>
+</main>
+<script>
+async function j(u){ const r = await fetch(u); return r.json(); }
+function scoreCls(s){ return s < 50 ? 'low' : s < 75 ? 'mid' : 'high'; }
+async function load(){
+  const h = await j('/api/health');
+  document.getElementById('head').textContent = `head block ${h.block} · ${h.subnets} subnets`;
+  const alerts = await j('/api/alerts?limit=50');
+  document.getElementById('alerts').innerHTML = alerts.length
+    ? '<ul>' + alerts.map(a =>
+        `<li><span class="sev-${a.severity}">${a.severity.toUpperCase()}</span> ` +
+        `<b>SN${a.netuid}</b> [${a.kind}] ${a.title}</li>`).join('') + '</ul>'
+    : 'No alerts in the latest sweep.';
+  const subs = await j('/api/subnets');
+  document.getElementById('rows').innerHTML = subs.map(s =>
+    `<tr onclick="show(${s.netuid})"><td>${s.netuid}</td><td>${s.name ?? ''}</td>` +
+    `<td>${s.neurons}</td><td>${Number(s.total_stake_native).toLocaleString(undefined,{maximumFractionDigits:0})}</td>` +
+    `<td>${(s.top1_share*100).toFixed(1)}%</td><td>${(s.top10_share*100).toFixed(1)}%</td>` +
+    `<td>${s.hhi.toFixed(3)}</td><td>${s.median_consensus?.toFixed(2) ?? '—'}</td>` +
+    `<td class="score ${scoreCls(s.health_score)}">${s.health_score}</td></tr>`).join('');
+}
+async function show(netuid){
+  const d = await j('/api/subnets/' + netuid);
+  const el = document.getElementById('detail');
+  el.style.display = 'block';
+  document.getElementById('detail-title').textContent =
+    `SN${netuid} ${d.snapshot.name ?? ''} — block ${d.snapshot.block}`;
+  document.getElementById('detail-body').innerHTML =
+    '<h3>Alerts</h3>' + (d.alerts.length
+      ? '<ul>' + d.alerts.map(a => `<li><span class="sev-${a.severity}">${a.severity}</span> [${a.kind}] ${a.title} — ${a.detail}</li>`).join('') + '</ul>'
+      : '<p class="muted">None.</p>') +
+    '<h3>Top neurons by stake</h3><table><thead><tr><th>UID</th><th>Hotkey</th><th>Stake (α)</th><th>Share</th><th>Consensus</th><th>Trust</th><th>Incentive</th><th>Emission</th><th>Validator</th><th>Last update</th></tr></thead><tbody>' +
+    d.neurons.slice(0, 25).map(n =>
+      `<tr><td>${n.uid}</td><td>${n.hotkey.slice(0,12)}…</td><td>${Number(n.stake_alpha).toLocaleString(undefined,{maximumFractionDigits:0})}</td>` +
+      `<td>${(n.stake_share*100).toFixed(2)}%</td><td>${n.consensus?.toFixed(2) ?? '—'}</td><td>${n.trust?.toFixed(2) ?? '—'}</td>` +
+      `<td>${n.incentive?.toFixed(3) ?? '—'}</td><td>${n.emission?.toFixed(4) ?? '—'}</td><td>${n.validator_permit ? 'yes' : ''}</td><td>${n.last_update ?? '—'}</td></tr>`).join('') +
+    '</tbody></table>';
+  el.scrollIntoView({ behavior: 'smooth' });
+}
+load();
+</script>
+</body>
+</html>
